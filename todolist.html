@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>To Do List by Andy</title>
+  <style>
+    :root{
+      --bg:#f4f6f8; --card:#fff; --accent:#3b82f6; --text:#0f172a; --muted:#6b7280;
+    }
+    [data-theme="dark"]{ --bg:#0b1220; --card:#071026; --accent:#60a5fa; --text:#e6eef8; --muted:#94a3b8 }
+    *{box-sizing:border-box}
+    body{font-family:Inter, system-ui, Arial; margin:0; background:var(--bg); color:var(--text);}
+    .app{max-width:980px;margin:28px auto;padding:20px}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+    header h1{font-size:20px;margin:0}
+    .card{background:var(--card);border-radius:12px;padding:18px;box-shadow:0 6px 18px rgba(2,6,23,0.06)}
+    .grid{display:grid;grid-template-columns:250px 1fr;gap:16px}
+
+    /* sidebar */
+    nav{display:flex;flex-direction:column;gap:8px}
+    .nav-btn{background:transparent;border:none;padding:10px;border-radius:8px;text-align:left;cursor:pointer;color:var(--muted)}
+    .nav-btn.active{background:rgba(59,130,246,0.08);color:var(--accent);font-weight:600}
+
+    /* main content */
+    .toolbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+    .input, .btn, .small{font-size:14px}
+    input[type="text"], input[type="password"]{width:100%;padding:10px;border-radius:8px;border:1px solid #e6eef8;background:transparent}
+    .btn{background:var(--accent);color:white;padding:10px 12px;border-radius:8px;border:none;cursor:pointer}
+    .btn.secondary{background:transparent;color:var(--accent);border:1px solid rgba(59,130,246,0.12)}
+
+    .tasks-list{display:flex;flex-direction:column;gap:8px}
+    .task{padding:10px;border-radius:8px;border:1px solid rgba(15,23,42,0.06);display:flex;align-items:center;justify-content:space-between}
+    .task .left{display:flex;align-items:center;gap:10px}
+    .task.completed{opacity:0.6;text-decoration:line-through}
+
+    .small-muted{font-size:13px;color:var(--muted)}
+    .foot{display:flex;gap:8px;align-items:center}
+
+    /* login/register modal-ish panels */
+    .panel-wrap{display:flex;gap:20px}
+    .auth-panel{min-width:260px}
+
+    /* responsive */
+    @media (max-width:780px){.grid{grid-template-columns:1fr}.app{padding:12px}}
+  </style>
+</head>
+<body>
+  <div class="app card" id="app">
+    <header>
+      <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='36' height='36'><rect rx='8' width='36' height='36' fill='%233b82f6'/><text x='50%' y='55%' font-size='18' fill='white' text-anchor='middle' font-family='Arial' font-weight='700'>A</text></svg>" alt="logo" style="width:36px;height:36px;border-radius:6px"/>
+      <div style="flex:1">
+        <h1>To Do List by Andy</h1>
+        <div class="small-muted">Simple To Do List!!!</div>
+      </div>
+      <div id="user-panel" style="text-align:right"></div>
+    </header>
+
+    <div id="main-area"></div>
+  </div>
+
+  <template id="auth-template">
+    <div class="panel-wrap">
+      <div class="auth-panel card">
+        <h3>Register</h3>
+        <div style="margin-top:8px" class="small-muted">Create a local account (stored in your browser)</div>
+        <div style="margin-top:12px">
+          <label>Username</label><input id="reg-username" type="text" placeholder="username" />
+        </div>
+        <div style="margin-top:8px">
+          <label>Password</label><input id="reg-password" type="password" placeholder="password" />
+        </div>
+        <div style="margin-top:10px;display:flex;gap:8px">
+          <button id="btn-register" class="btn">Register</button>
+        </div>
+      </div>
+
+      <div class="auth-panel card">
+        <h3>Login</h3>
+        <div style="margin-top:8px" class="small-muted">Sign in to continue</div>
+        <div style="margin-top:12px">
+          <label>Username</label><input id="login-username" type="text" placeholder="username" />
+        </div>
+        <div style="margin-top:8px">
+          <label>Password</label><input id="login-password" type="password" placeholder="password" />
+        </div>
+        <div style="margin-top:10px;display:flex;gap:8px">
+          <button id="btn-login" class="btn">Login</button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template id="app-template">
+    <div class="grid">
+      <nav class="card" style="height:fit-content">
+        <button class="nav-btn active" data-view="dashboard">Dashboard</button>
+        <button class="nav-btn" data-view="tasks">Tasks</button>
+        <button class="nav-btn" data-view="history">History</button>
+        <button class="nav-btn" data-view="account">Account</button>
+        <button class="nav-btn" data-view="settings">Settings</button>
+        <button class="nav-btn" data-view="updates">Updates</button>
+        <div style="height:1px;background:rgba(0,0,0,0.04);margin:8px 0"></div>
+        <button class="nav-btn" id="btn-logout">Log out</button>
+      </nav>
+
+      <main class="card" id="content-area">
+        <!-- content injected here -->
+      </main>
+    </div>
+  </template>
+
+  <script>
+  // --- Utilities & storage keys
+  const STORAGE = {
+    ACCOUNTS: 'andy_todo_accounts_v1',
+    SESSION: 'andy_todo_session_v1',
+    TASKS_PREFIX: 'andy_todo_tasks_', // + username
+    HISTORY_PREFIX: 'andy_todo_history_'
+  }
+
+  // simple helper to SHA-256 hash a text (returns hex)
+  async function sha256Hex(text){
+    const enc = new TextEncoder();
+    const data = enc.encode(text);
+    const hash = await crypto.subtle.digest('SHA-256', data);
+    const bytes = Array.from(new Uint8Array(hash));
+    return bytes.map(b=>b.toString(16).padStart(2,'0')).join('');
+  }
+
+  function loadAccounts(){
+    return JSON.parse(localStorage.getItem(STORAGE.ACCOUNTS) || '{}');
+  }
+  function saveAccounts(obj){ localStorage.setItem(STORAGE.ACCOUNTS, JSON.stringify(obj)); }
+  function getSession(){ return JSON.parse(localStorage.getItem(STORAGE.SESSION) || 'null'); }
+  function setSession(username){ localStorage.setItem(STORAGE.SESSION, JSON.stringify({user:username, at:Date.now()})); }
+  function clearSession(){ localStorage.removeItem(STORAGE.SESSION); }
+  function tasksKey(user){return STORAGE.TASKS_PREFIX + user}
+  function historyKey(user){return STORAGE.HISTORY_PREFIX + user}
+
+  function loadTasks(user){ return JSON.parse(localStorage.getItem(tasksKey(user))||'[]'); }
+  function saveTasks(user, arr){ localStorage.setItem(tasksKey(user), JSON.stringify(arr)); }
+  function loadHistory(user){ return JSON.parse(localStorage.getItem(historyKey(user))||'[]'); }
+  function saveHistory(user, arr){ localStorage.setItem(historyKey(user), JSON.stringify(arr)); }
+
+  // --- UI rendering & behavior
+  const mainArea = document.getElementById('main-area');
+
+  function showAuth(){
+    const tpl = document.getElementById('auth-template').content.cloneNode(true);
+    mainArea.innerHTML = '';
+    mainArea.appendChild(tpl);
+
+    document.getElementById('btn-register').addEventListener('click', async ()=>{
+      const u = document.getElementById('reg-username').value.trim();
+      const p = document.getElementById('reg-password').value;
+      if(!u || !p){alert('enter username and password');return}
+      const accounts = loadAccounts();
+      if(accounts[u]){alert('username already exists');return}
+      const hp = await sha256Hex(p);
+      accounts[u] = {password:hp, displayName:u};
+      saveAccounts(accounts);
+      alert('registered — you can now login');
+      document.getElementById('reg-username').value=''; document.getElementById('reg-password').value='';
+    });
+
+    document.getElementById('btn-login').addEventListener('click', async ()=>{
+      const u = document.getElementById('login-username').value.trim();
+      const p = document.getElementById('login-password').value;
+      if(!u || !p){alert('enter username and password');return}
+      const accounts = loadAccounts();
+      if(!accounts[u]){alert('account not found');return}
+      const hp = await sha256Hex(p);
+      if(hp !== accounts[u].password){alert('wrong password');return}
+      setSession(u);
+      renderApp();
+    });
+  }
+
+  function renderApp(){
+    const tpl = document.getElementById('app-template').content.cloneNode(true);
+    mainArea.innerHTML='';
+    mainArea.appendChild(tpl);
+
+    const user = getSession().user;
+    updateUserPanel(user);
+
+    // nav behavior
+    const navBtns = mainArea.querySelectorAll('.nav-btn');
+    navBtns.forEach(b=> b.addEventListener('click', ()=>{
+      navBtns.forEach(x=>x.classList.remove('active'));
+      b.classList.add('active');
+      showView(b.dataset.view);
+    }));
+
+    document.getElementById('btn-logout').addEventListener('click', ()=>{
+      clearSession(); location.reload();
+    });
+
+    // show dashboard by default
+    showView('dashboard');
+  }
+
+  function updateUserPanel(user){
+    const up = document.getElementById('user-panel');
+    const accounts = loadAccounts();
+    const name = accounts[user] ? accounts[user].displayName : user;
+    up.innerHTML = `<div style=\"text-align:right\"> <div style=\"font-weight:600\">${escapeHtml(name)}</div> <div class=\"small-muted\">${escapeHtml(user)}</div></div>`;
+  }
+
+  function showView(view){
+    const area = document.getElementById('content-area');
+    const user = getSession().user;
+    if(view === 'dashboard'){
+      area.innerHTML = `
+        <div class="toolbar">
+          <div>
+            <h2 style="margin:0">Dashboard</h2>
+            <div class="small-muted">Quick actions & summary</div>
+          </div>
+          <div class="foot">
+            <button class="btn secondary" id="quick-add">Quick add</button>
+            <button class="btn" id="open-tasks">Open tasks</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <div class="card" style="flex:1;min-width:220px">
+            <h4 style="margin:0">Your tasks</h4>
+            <div class="small-muted" id="summary-tasks"></div>
+          </div>
+          <div class="card" style="width:260px">
+            <h4 style="margin:0">Account</h4>
+            <div class="small-muted">Signed in as <strong>${escapeHtml(user)}</strong></div>
+            <div style="margin-top:8px" class="small-muted">Local storage only. Use settings to change display name or theme.</div>
+          </div>
+        </div>
+      `;
+      refreshSummary(user);
+      document.getElementById('quick-add').addEventListener('click', ()=>{
+        const t = prompt('Quick add task:'); if(t) addTask(user, t);
+        showView('dashboard');
+      });
+      document.getElementById('open-tasks').addEventListener('click', ()=>{
+        // activate tasks nav button
+        const btn = mainArea.querySelector('.nav-btn[data-view="tasks"]'); btn.click();
+      });
+    }
+    else if(view === 'tasks'){
+      area.innerHTML = `
+      <h2 style="margin-top:0">Tasks</h2>
+      <div style="display:flex;gap:10px;margin-bottom:10px">
+        <input id="new-task" type="text" placeholder="Add new task" />
+        <button id="add-task-btn" class="btn">Add</button>
+      </div>
+      <div id="tasks-wrap" class="tasks-list"></div>
+      `;
+      bindTaskUI(user);
+      renderTasks(user);
+    }
+    else if(view === 'history'){
+      area.innerHTML = `<h2>History</h2><div class="small-muted">Removed or completed tasks</div><div id="history-wrap" style="margin-top:10px"></div>`;
+      renderHistory(user);
+    }
+    else if(view === 'account'){
+      const accounts = loadAccounts();
+      const acct = accounts[user];
+      area.innerHTML = `<h2>Account</h2>
+        <div style="display:grid;gap:8px;max-width:480px">
+          <label>Display name</label>
+          <input id="display-name" type="text" value="${escapeHtml(acct.displayName||user)}" />
+          <div class="small-muted">Change your display name (local only)</div>
+          <div style="display:flex;gap:8px">
+            <button id="save-account" class="btn">Save</button>
+            <button id="delete-account" class="btn secondary">Delete account</button>
+          </div>
+        </div>`;
+      document.getElementById('save-account').addEventListener('click', ()=>{
+        const v = document.getElementById('display-name').value.trim();
+        const a = loadAccounts(); a[user].displayName = v||user; saveAccounts(a); updateUserPanel(user); alert('saved');
+      });
+      document.getElementById('delete-account').addEventListener('click', ()=>{
+        if(!confirm('Delete account and all your tasks/history? This cannot be undone.')) return;
+        const a = loadAccounts(); delete a[user]; saveAccounts(a);
+        localStorage.removeItem(tasksKey(user)); localStorage.removeItem(historyKey(user));
+        clearSession(); alert('account deleted'); location.reload();
+      });
+    }
+    else if(view === 'settings'){
+      const theme = document.documentElement.getAttribute('data-theme') || 'light';
+      area.innerHTML = `<h2>Settings</h2>
+        <div style="display:grid;gap:8px;max-width:480px">
+          <div class="small-muted">Theme</div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select id="theme-select">
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+            <button id="apply-theme" class="btn secondary">Apply</button>
+          </div>
+          <div style="margin-top:12px">
+            <label>Export data (JSON)</label>
+            <div style="display:flex;gap:8px;margin-top:6px">
+              <button id="export-data" class="btn">Export</button>
+              <button id="import-data" class="btn secondary">Import</button>
+            </div>
+            <div class="small-muted">Use import/export to backup or move your local data.</div>
+          </div>
+        </div>
+      `;
+      document.getElementById('theme-select').value = theme;
+      document.getElementById('apply-theme').addEventListener('click', ()=>{
+        const v = document.getElementById('theme-select').value;
+        if(v==='dark') document.documentElement.setAttribute('data-theme','dark'); else document.documentElement.removeAttribute('data-theme');
+        alert('theme applied');
+      });
+
+      document.getElementById('export-data').addEventListener('click', ()=>{
+        const user = getSession().user;
+        const payload = {
+          accounts: loadAccounts(),
+          tasks: loadTasks(user),
+          history: loadHistory(user)
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = `andy_todo_${user}_backup.json`; a.click(); URL.revokeObjectURL(url);
+      });
+
+      document.getElementById('import-data').addEventListener('click', ()=>{
+        const input = document.createElement('input'); input.type='file'; input.accept='application/json';
+        input.onchange = (e)=>{
+          const f = e.target.files[0]; if(!f) return; const r = new FileReader();
+          r.onload = ()=>{
+            try{ const data = JSON.parse(r.result); if(data.tasks) saveTasks(getSession().user, data.tasks); if(data.history) saveHistory(getSession().user, data.history); alert('imported'); }
+            catch(err){alert('invalid file')}
+          };
+          r.readAsText(f);
+        };
+        input.click();
+      });
+    }
+    else if(view === 'updates'){
+      area.innerHTML = `<h2>Updates</h2>
+        <div class="small-muted">Changelog & manual updates</div>
+        <div style="margin-top:10px">
+          <div class="card" style="margin-bottom:8px">
+            <strong>v1.0</strong> — Initial release: register, login, tasks, history, settings, account management.
+          </div>
+          <div class="card">
+            <strong>v1.1</strong> — Planned: sync/export improvements, reminders, sub-tasks.
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  function bindTaskUI(user){
+    document.getElementById('add-task-btn').addEventListener('click', ()=>{
+      const txt = document.getElementById('new-task').value.trim(); if(!txt) return; addTask(user, txt); document.getElementById('new-task').value=''; renderTasks(user);
+    });
+    document.getElementById('new-task').addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ document.getElementById('add-task-btn').click(); } });
+  }
+
+  function addTask(user, text){
+    const arr = loadTasks(user);
+    const t = {id:Date.now()+'_'+Math.floor(Math.random()*9999), text, created:Date.now(), completed:false};
+    arr.unshift(t); saveTasks(user,arr); renderTasks(user); refreshSummary(user);
+  }
+  function removeTask(user, id, reason='removed'){
+    const arr = loadTasks(user); const idx = arr.findIndex(x=>x.id===id); if(idx===-1) return;
+    const [item] = arr.splice(idx,1); saveTasks(user,arr);
+    const h = loadHistory(user); h.unshift({...item, when:Date.now(), action:reason}); saveHistory(user,h);
+    renderTasks(user); renderHistory(user); refreshSummary(user);
+  }
+  function toggleComplete(user, id){
+    const arr = loadTasks(user); const t = arr.find(x=>x.id===id); if(!t) return; t.completed = !t.completed; saveTasks(user,arr);
+    if(t.completed){ const h = loadHistory(user); h.unshift({...t, when:Date.now(), action:'completed'}); saveHistory(user,h); }
+    renderTasks(user); renderHistory(user); refreshSummary(user);
+  }
+
+  function renderTasks(user){
+    const wrap = document.getElementById('tasks-wrap'); if(!wrap) return; wrap.innerHTML='';
+    const arr = loadTasks(user);
+    if(arr.length===0){ wrap.innerHTML = '<div class="small-muted">No tasks yet. Add one above.</div>'; return }
+    arr.forEach(t=>{
+      const div = document.createElement('div'); div.className='task'+(t.completed? ' completed':'');
+      div.innerHTML = `<div class="left"><input type="checkbox" ${t.completed? 'checked':''} data-act="toggle" data-id="${t.id}" /> <div><div style="font-weight:600">${escapeHtml(t.text)}</div><div class="small-muted">Added ${new Date(t.created).toLocaleString()}</div></div></div><div style="display:flex;gap:8px;align-items:center"><button data-act="remove" data-id="${t.id}" class="small-muted">Remove</button></div>`;
+      wrap.appendChild(div);
+    });
+    wrap.querySelectorAll('[data-act="toggle"]').forEach(cb=> cb.addEventListener('change', (e)=>{ toggleComplete(user, e.target.dataset.id); }));
+    wrap.querySelectorAll('[data-act="remove"]').forEach(b=> b.addEventListener('click', (e)=>{ if(confirm('Remove task?')) removeTask(user, e.target.dataset.id); }));
+  }
+
+  function renderHistory(user){
+    const wrap = document.getElementById('history-wrap'); if(!wrap) return; wrap.innerHTML='';
+    const arr = loadHistory(user);
+    if(arr.length===0){ wrap.innerHTML = '<div class="small-muted">No history yet.</div>'; return }
+    arr.slice(0,60).forEach(h=>{
+      const d = document.createElement('div'); d.className='card'; d.style.marginBottom='8px';
+      d.innerHTML = `<div style="display:flex;justify-content:space-between"><div><strong>${escapeHtml(h.text)}</strong><div class='small-muted'>${h.action} • ${new Date(h.when).toLocaleString()}</div></div><div><button class="btn secondary" data-restore="${h.id}">Restore</button></div></div>`;
+      wrap.appendChild(d);
+    });
+    wrap.querySelectorAll('[data-restore]').forEach(b=> b.addEventListener('click', (e)=>{
+      const id = e.target.getAttribute('data-restore'); const arr = loadHistory(user); const idx = arr.findIndex(x=>x.id===id);
+      if(idx===-1) return alert('cannot restore'); const [item] = arr.splice(idx,1); saveHistory(user,arr);
+      const tasks = loadTasks(user); tasks.unshift({...item, completed:false}); saveTasks(user,tasks); renderTasks(user); renderHistory(user); alert('restored');
+    }));
+  }
+
+  function refreshSummary(user){
+    const el = document.getElementById('summary-tasks'); if(!el) return; const tasks = loadTasks(user); const total = tasks.length; const done = tasks.filter(t=>t.completed).length; el.textContent = `${total} tasks — ${done} completed`;
+  }
+
+  function escapeHtml(s){ return String(s).replace(/[&<>"']/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[m]; }); }
+
+  // init
+  (function(){
+    const ses = getSession();
+    if(!ses){ showAuth(); } else { renderApp(); }
+  })();
+  </script>
+</body>
+</html>
